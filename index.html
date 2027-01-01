@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Bingo Refill</title>
+<meta name="claude:search" content="A phone-first refill tool for the vendor of a bingo hall program. Enter a hall's short Home ID, the amount and a percentage cut, and make a short refill code to copy and send. It also keeps a list of halls and can remove the app from a hall.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<meta name="theme-color" content="#ffc400">
+<style>
+:root{--bg:#f6f4ec;--card:#fff;--txt:#14181a;--dim:#5b6468;--line:#d9d5c5;--y:#ffc400;--g:#0f8f3f;--r:#c0102f;--in:#fff}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0c0e0d;--card:#161a18;--txt:#f1f3f2;--dim:#9fa9a5;--line:#2b322e;--in:#0c0e0d;--r:#ff6b82;--g:#3ddc84}}
+:root[data-theme=dark]{--bg:#0c0e0d;--card:#161a18;--txt:#f1f3f2;--dim:#9fa9a5;--line:#2b322e;--in:#0c0e0d;--r:#ff6b82;--g:#3ddc84}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.45 system-ui,sans-serif}
+.hide{display:none!important}
+.flag{height:5px;background:linear-gradient(90deg,#14a44d 33.3%,#ffd21f 33.3% 66.6%,#d81b3a 66.6%)}
+.wrap{max-width:520px;margin:0 auto;padding:12px 14px 40px;display:flex;flex-direction:column;gap:12px}
+h1{font-size:1.3rem;margin:0}h2{font-size:1rem;margin:0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:10px}
+label{display:flex;flex-direction:column;gap:4px;font-size:.8rem;font-weight:700;color:var(--dim);min-width:0}
+input,textarea,select{font:inherit;width:100%;padding:11px 12px;border-radius:10px;border:1px solid var(--line);background:var(--in);color:var(--txt)}
+textarea{min-height:84px;font:.8rem/1.4 ui-monospace,monospace;word-break:break-all}
+button,.btn{font:inherit;font-weight:800;padding:13px;border-radius:10px;border:0;background:var(--y);color:#000;cursor:pointer;text-align:center;text-decoration:none}
+.sec{background:transparent;color:var(--txt);border:1.5px solid var(--line)}
+.row{display:flex;gap:8px}.row>*{flex:1;min-width:0}
+textarea.short{min-height:0;height:4.2rem;font-size:1.6rem;font-weight:900;text-align:center;letter-spacing:.05em}label.chk{flex-direction:row;align-items:center;gap:10px;font-size:.9rem;color:var(--txt)}label.chk input{width:1.3rem;height:1.3rem;flex:none}
+.muted{color:var(--dim);font-size:.85rem;margin:0}.msg{font-weight:700;white-space:pre-line;margin:0;color:var(--g)}.msg.bad{color:var(--r)}.msg:empty{display:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body>
+<div class="flag"></div>
+<div class="wrap">
+<div class="row" style="align-items:center"><h1>Bingo Refill</h1><button class="sec hide" id="lockBtn" style="flex:none;padding:8px 14px">Lock app</button></div>
+<div class="card hide" id="testBar" style="border-color:var(--y)"><b>TEST MODE</b><p class="muted">Codes made now work only in the demo game. A real hall will refuse them.</p></div>
+
+<div class="card hide" id="setup"><h2>Add your key (only once)</h2>
+<p class="muted">Choose <b>vendor-private.pem</b> and make an app PIN. The key is saved locked on this phone and is not sent anywhere.</p>
+<label>Key file<input type="file" id="kf"></label>
+<label>or paste it<textarea id="kp" placeholder="-----BEGIN PRIVATE KEY-----"></textarea></label>
+<label>New app PIN (6 or more)<input type="password" id="np" inputmode="numeric" autocomplete="new-password"></label>
+<button id="saveKey">Save key on this phone</button>
+<button class="sec" id="testKey">Try it with a test key</button></div>
+
+<div class="card hide" id="unlock"><h2>Enter your app PIN</h2>
+<label>PIN<input type="password" id="pin" inputmode="numeric" autocomplete="current-password"></label>
+<button id="unlockBtn">Open</button>
+<button class="sec" id="forget">Remove the saved key</button></div>
+<p class="msg" id="km"></p>
+
+<div id="main" class="hide" style="display:flex;flex-direction:column;gap:12px">
+<style>.tabs button{background:transparent;color:var(--txt);border:1.5px solid var(--line);padding:10px}.tabs button.on{background:var(--y);border-color:var(--y);color:#000}.idrow{display:grid;grid-template-columns:2fr 1fr;gap:8px}#mid,#seq{font-size:1.5rem;font-weight:900;text-align:center;letter-spacing:.08em}.hall{display:flex;gap:10px;align-items:center;border-bottom:1px solid var(--line);padding-bottom:10px}.hall div{flex:1;min-width:0}.hall button{padding:8px 12px}</style>
+<div class="row tabs"><button class="on" data-tab="1">Refill</button><button data-tab="2">Halls</button><button data-tab="3">Deactivate</button></div>
+
+<div id="t1" style="display:flex;flex-direction:column;gap:12px">
+<div class="card">
+<div class="idrow"><label>Home ID<input id="mid" inputmode="numeric" placeholder="482913" autocomplete="off"></label><label>Refill no.<input id="seq" inputmode="numeric" placeholder="1" autocomplete="off"></label></div>
+<label>Hall name (for your list)<input id="name" autocomplete="off"></label>
+<div class="row"><label>Amount (birr)<input id="am" inputmode="numeric" placeholder="40000"></label><label>My cut (%)<input id="pct" inputmode="decimal" placeholder="5"></label></div>
+<p class="muted" id="example"></p>
+<p class="msg bad" id="warn"></p>
+<button id="make">Make refill code</button>
+<p class="msg" id="rm"></p>
+<button class="sec" id="hk">New hall: make its key file</button></div>
+<div class="card hide" id="result"><h2>Send this to the hall</h2>
+<textarea id="code" readonly></textarea>
+<div class="row"><button id="copy">Copy code</button><button class="sec hide" id="share">Share</button></div>
+<a class="btn sec" id="tg" target="_blank" rel="noopener">Send on Telegram</a></div>
+</div>
+
+<div class="card hide" id="t2"><h2>Halls you refilled on this phone</h2><div id="halls" style="display:flex;flex-direction:column;gap:10px"></div>
+<button class="sec" id="csv">Copy full history (CSV)</button><p class="msg" id="hm"></p></div>
+
+<div class="card hide" id="t3"><h2>Deactivate a hall's app</h2>
+<p class="muted">The app shows "Contact the vendor" and the cashier cannot start a game until you send a reactivate command. Nothing is ever deleted.</p>
+<label>Home ID<input id="cmid" inputmode="numeric" autocomplete="off"></label>
+<div class="row"><button id="cmdLock">Make deactivate command</button><button class="sec" id="cmdUnlock">Make reactivate command</button></div>
+<p class="msg" id="cm"></p>
+<textarea id="cout" readonly class="hide"></textarea>
+<div class="row"><button class="sec hide" id="ccopy">Copy command</button><button class="sec hide" id="csave">Save as ID.txt</button></div>
+<label>Your GitHub name (saved on this phone)<input id="gh" autocomplete="off" placeholder="your-username"></label>
+<div class="row"><a class="btn hide" id="put" target="_blank" rel="noopener">Put it online</a><a class="btn sec hide" id="editf" target="_blank" rel="noopener">Edit the file instead</a></div>
+<p class="muted">This needs a free GitHub account and a public repo named <b>Teqaminew</b> (a README is enough). The app checks it automatically, usually within about 15 minutes of being online, and keeps checking – nobody at the hall has to do anything. If GitHub says the file already exists, use "Edit the file instead", paste the new command over the old one, and commit.</p></div>
+</div>
+</div>
+<script>
+'use strict';
+const $=id=>document.getElementById(id),enc=new TextEncoder();
+let KEY=null,MASTER=null,TEST=false,armed='';
+const framed=window.self!==window.top;
+const store={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v);return true}catch(e){return false}},del:k=>{try{localStorage.removeItem(k)}catch(e){}}};
+const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))),unb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const b64u=a=>b64(a).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const fm=n=>Number(n||0).toLocaleString('en-US'),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function say(id,text,bad){const e=$(id);e.textContent=text;e.classList.toggle('bad',!!bad)}
+const show=(id,on)=>$(id).classList.toggle('hide',!on);
+const history_=()=>{try{return JSON.parse(store.get('brLog')||'[]')}catch(e){return[]}};
+
+// ---- key: saved on the phone, locked with the app PIN
+const hallMaster=async pem=>{const der=unb64(pem.match(/-----BEGIN PRIVATE KEY-----([\s\S]+?)-----END/)[1].replace(/\s+/g,'')),tag=enc.encode('bingo-short-v2'),a=new Uint8Array(tag.length+der.length);a.set(tag);a.set(der,tag.length);return new Uint8Array(await crypto.subtle.digest('SHA-256',a))};
+const hmac=async(key,msg)=>new Uint8Array(await crypto.subtle.sign('HMAC',await crypto.subtle.importKey('raw',key,{name:'HMAC',hash:'SHA-256'},false,['sign']),enc.encode(msg)));
+const hallKey=async mid=>(await hmac(MASTER,mid)).slice(0,16);
+const ABC='0123456789ABCDEFGHJKMNPQRSTVWXYZ',MAX_AMOUNT=4194303;
+const importKey=pem=>{const m=pem.match(/-----BEGIN PRIVATE KEY-----([\s\S]+?)-----END PRIVATE KEY-----/);
+  if(!m)throw new Error('That is not vendor-private.pem.');
+  return crypto.subtle.importKey('pkcs8',unb64(m[1].replace(/\s+/g,'')),{name:'Ed25519'},false,['sign']).catch(()=>{throw new Error('This browser cannot sign codes. Update your phone browser.')})};
+async function pinKey(pin,salt){const base=await crypto.subtle.importKey('raw',enc.encode(pin),'PBKDF2',false,['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2',salt,iterations:300000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+function screen(name){show('setup',name==='setup');show('unlock',name==='unlock');show('main',name==='main');show('lockBtn',name==='main');if(name!=='main')show('testBar',false)}
+function open_(test){TEST=test;say('km','');screen('main');show('testBar',test)}
+$('kf').onchange=async e=>{const f=e.target.files[0];if(f)$('kp').value=await f.text()};
+$('saveKey').onclick=async()=>{try{const pem=$('kp').value,pin=$('np').value;const k=await importKey(pem);
+  if(pin.length<6)throw new Error('Choose a PIN with 6 or more characters.');
+  const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+  const data=await crypto.subtle.encrypt({name:'AES-GCM',iv},await pinKey(pin,salt),enc.encode(pem));
+  const kept=store.set('brKey',JSON.stringify({s:b64(salt),i:b64(iv),d:b64(data)}));
+  KEY=k;MASTER=await hallMaster(pem);$('kp').value=$('np').value=$('kf').value='';open_(false);if(!kept)say('km','This browser cannot save the key. Add it again next time.',1)}
+  catch(e){say('km',e.message,1)}};
+$('unlockBtn').onclick=async()=>{try{const o=JSON.parse(store.get('brKey')),pk=await pinKey($('pin').value,unb64(o.s));
+  const pem=new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(o.i)},pk,unb64(o.d)));
+  KEY=await importKey(pem);MASTER=await hallMaster(pem);$('pin').value='';open_(false)}catch(e){say('km','Wrong PIN',1)}};
+$('pin').onkeydown=e=>{if(e.key==='Enter')$('unlockBtn').click()};
+$('testKey').onclick=async()=>{try{KEY=(await crypto.subtle.generateKey({name:'Ed25519'},false,['sign','verify'])).privateKey;MASTER=new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode('bingo-test-mode')));open_(true)}catch(e){say('km','This browser cannot sign codes. Update your phone browser.',1)}};
+$('forget').onclick=()=>{const b=$('forget');if(!b.dataset.arm){b.dataset.arm=1;b.textContent='Tap again to remove';setTimeout(()=>{b.dataset.arm='';b.textContent='Remove the saved key'},3000);return}b.dataset.arm='';b.textContent='Remove the saved key';store.del('brKey');screen('setup')};
+$('lockBtn').onclick=()=>{KEY=null;MASTER=null;show('result',false);screen(store.get('brKey')?'unlock':'setup')};
+
+// ---- tabs
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{document.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('on',x===b));
+  for(const n of[1,2,3])$('t'+n).classList.toggle('hide',b.dataset.tab!=n);if(b.dataset.tab==2)drawHalls()});
+
+// ---- refill
+const lastSeq=mid=>Math.max(0,...history_().filter(x=>x.mid===mid).map(x=>x.seq));
+function idIn(){const m=$('mid').value.replace(/\s/g,'').match(/^(\d{6})-(\d+)$/);if(m){$('mid').value=m[1];$('seq').value=m[2]}
+  const h=history_().filter(x=>x.mid===$('mid').value.trim()).pop();
+  if(h){if(!$('name').value)$('name').value=h.name||'';if(!$('pct').value)$('pct').value=h.pct;example()}}
+function example(){const p=+$('pct').value,a=+$('am').value;if(!(p>0&&p<=100)){$('example').textContent='Your cut is this percent of the money of the selected cards, in every game.';return}
+  const fee=Math.ceil(200*Math.round(p*10)/1000);
+  $('example').textContent='Example: 20 cards × 10 birr = 200 birr, so '+fee+' birr comes out of the package.'+(a>0?' This package covers about '+fm(Math.round(a*100/p))+' birr of card sales.':'')}
+const changed=()=>{armed='';$('make').textContent='Make refill code';say('warn','');say('rm','');show('result',false)};
+for(const id of['mid','seq','am','pct'])$(id).addEventListener('input',()=>{changed();if(id==='mid')idIn();if(id==='am'||id==='pct')example()});
+function warnings(mid,seq){const L=history_().filter(x=>x.mid===mid),last=L.length?Math.max(...L.map(x=>x.seq)):0,name=$('name').value.trim();
+  const before=name&&history_().filter(x=>x.name===name&&x.mid!==mid).pop();
+  if(!L.length&&before)return name+' had Home ID '+before.mid+' before. A new ID means a new computer, or its data was reset.';
+  if(!L.length&&seq>1)return'This phone has never refilled '+mid+', but it asks for refill no. '+seq+'.';
+  if(seq<last)return'This hall asks for no. '+seq+', but you already made no. '+last+'. Its data may have been restored.';
+  if(L.length&&seq===last)return'You already made a code for no. '+seq+'. The hall can apply only one of the two, so check which one it used.';
+  return''}
+$('make').onclick=async()=>{try{if(!KEY)throw new Error('Open the app with your key first.');
+  const mid=$('mid').value.trim(),amount=+$('am').value,pct=+$('pct').value,p10=Math.round(pct*10);
+  if(!/^\d{6}$/.test(mid))throw new Error('The Home ID has 6 numbers.');
+  if(!(Number.isInteger(amount)&&amount>=1&&amount<=MAX_AMOUNT))throw new Error('Enter the amount in whole birr, up to '+fm(MAX_AMOUNT)+'.');
+  if(!(p10>=1&&p10<=1000))throw new Error('Enter your cut, from 0.1 to 100 percent.');
+  const seq=+$('seq').value,last=lastSeq(mid),sig_=[mid,seq,amount,p10].join();
+  if(!(Number.isInteger(seq)&&seq>=1&&seq<=65535))throw new Error('Enter the refill number (after the dash in the hall\u2019s ID).');
+  const w=TEST||!last?'':seq<last?'This hall asks for no. '+seq+', but you already made no. '+last+'. Its data may have been restored.':seq===last?'You already made a code for no. '+seq+'. The hall can apply only one of the two.':'';
+  if(w&&armed!==sig_){armed=sig_;say('warn','\u26a0 '+w);$('make').textContent='Make it anyway';return}
+  const tag=new DataView((await hmac(await hallKey(mid),seq+'|'+amount+'|'+p10)).buffer).getUint32(0)>>>4;
+  let n=(BigInt(amount)<<38n)|(BigInt(p10)<<28n)|BigInt(tag),s='';for(let i=0;i<12;i++){s=ABC[Number(n&31n)]+s;n>>=5n}
+  const code=s.match(/.{4}/g).join('-');
+  $('code').value=code;$('code').classList.add('short');show('result',true);
+  $('tg').href='https://t.me/share/url?url='+encodeURIComponent(code)+'&text='+encodeURIComponent('Bingo refill code');
+  show('share',!!navigator.share&&!framed);
+  if(!TEST){const L=history_();L.push({t:new Date().toISOString(),mid,seq,amount,pct:p10/10,name:$('name').value.trim()});store.set('brLog',JSON.stringify(L))}
+  armed='';$('make').textContent='Make refill code';say('warn','');say('rm','✔ '+fm(amount)+' birr, your cut '+p10/10+'%. The hall can type this code.');}
+  catch(e){say('rm',e.message,1)}};
+$('hk').onclick=async()=>{try{if(!KEY)throw new Error('Open the app with your key first.');const mid=$('mid').value.trim();if(!/^\d{6}$/.test(mid))throw new Error('Enter the hall\u2019s 6-number Home ID first.');
+  const body=enc.encode(JSON.stringify({t:'key',mid,k:btoa(String.fromCharCode(...await hallKey(mid)))})),sig=await crypto.subtle.sign({name:'Ed25519'},KEY,body);
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['BNG-KEY-'+b64u(body)+'.'+b64u(sig)],{type:'text/plain'}));a.download=mid+'-key.txt';a.click();
+  say('rm','✔ Saved '+mid+'-key.txt. Move it to the hall PC by USB, load it, then delete it.')}catch(e){say('rm',e.message,1)}};
+async function copy(id,btn){const b=$(btn),was=b.textContent;try{await navigator.clipboard.writeText($(id).value);b.textContent='Copied ✔'}catch(e){$(id).select();b.textContent=document.execCommand('copy')?'Copied ✔':'Press and hold to copy'}setTimeout(()=>b.textContent=was,2000)}
+$('copy').onclick=()=>copy('code','copy');$('ccopy').onclick=()=>copy('cout','ccopy');
+$('share').onclick=()=>navigator.share({text:$('code').value}).catch(()=>{});
+
+// ---- halls
+function drawHalls(){const by={};history_().forEach(x=>by[x.mid]=x);const L=Object.values(by).reverse();
+  $('halls').innerHTML=L.map(x=>`<div class="hall"><div><b>${esc(x.name||'No name')}</b> · ${esc(x.mid)}<p class="muted">${fm(x.amount)} birr, ${x.pct}% · ${new Date(x.t).toLocaleDateString()}</p></div><button class="sec" data-mid="${esc(x.mid)}">Refill</button></div>`).join('')||'<p class="muted">No halls yet.</p>';
+  $('halls').querySelectorAll('[data-mid]').forEach(b=>b.onclick=()=>{const x=by[b.dataset.mid];$('mid').value=x.mid;$('name').value=x.name||'';$('am').value=x.amount;$('pct').value=x.pct;changed();example();document.querySelector('[data-tab="1"]').click()})}
+$('csv').onclick=async()=>{const q=v=>'"'+String(v).replace(/"/g,'""')+'"',rows=[['time','hall','home_id','birr','cut_percent'],...history_().map(x=>[x.t,x.name,x.mid,x.amount,x.pct])];
+  try{await navigator.clipboard.writeText(rows.map(r=>r.map(q).join(',')).join('\n'));say('hm','✔ Copied')}catch(e){say('hm','Could not copy on this phone',1)}};
+
+// ---- deactivate / reactivate
+const ghName=()=>{const n=$('gh').value.trim().replace(/^@/,'');return /^[A-Za-z0-9-]{1,39}$/.test(n)?n:''};
+function links(){const mid=$('cmid').value.replace(/\s/g,'').split('-')[0],n=ghName(),ok=!!n&&/^\d{6}$/.test(mid),made=ok&&!$('cout').classList.contains('hide'),repo='https://github.com/'+n+'/Teqaminew/';
+  if(made){$('put').href=repo+'new/main?filename='+mid+'.txt&value='+encodeURIComponent($('cout').value);$('editf').href=repo+'edit/main/'+mid+'.txt'}
+  show('put',made);show('editf',made)}
+$('gh').value=store.get('brGh')||'rastabingo35-svg';$('gh').oninput=()=>{store.set('brGh',$('gh').value.trim());links()};
+const cmdReset=()=>{show('cout',false);show('ccopy',false);show('csave',false);say('cm','');show('put',false);show('editf',false)};
+$('cmid').oninput=cmdReset;
+async function makeCmd(act){try{if(!KEY)throw new Error('Open the app with your key first.');
+  const mid=$('cmid').value.replace(/\s/g,'').split('-')[0];if(!/^\d{6}$/.test(mid))throw new Error('The Home ID has 6 numbers.');
+  const body=enc.encode(JSON.stringify({t:'cmd',mid,act,c:Date.now()})),sig=await crypto.subtle.sign({name:'Ed25519'},KEY,body);
+  $('cout').value='BNG-CMD-'+b64u(body)+'.'+b64u(sig);show('cout',true);show('ccopy',true);show('csave',!framed);
+  say('cm','✔ '+(act==='lock'?'Deactivate':'Reactivate')+' command for '+mid+'. Put it online below.');links()}
+  catch(e){say('cm',e.message,1)}}
+$('cmdLock').onclick=()=>makeCmd('lock');$('cmdUnlock').onclick=()=>makeCmd('unlock');
+$('csave').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([$('cout').value],{type:'text/plain'}));a.download=$('cmid').value.split('-')[0].trim()+'.txt';a.click()};
+
+screen(store.get('brKey')?'unlock':'setup');
+</script>
+
+<script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});</script>
+</body></html>
